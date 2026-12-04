@@ -9,6 +9,8 @@ test('persists critical path calculation and shares its display preference witho
   await page.getByTestId('display-settings-menu-button').click();
   const calculation = page.getByRole('switch', { name: 'Calculate critical path', exact: true });
   await expect(calculation).toBeChecked();
+  // The saved-query list loads in the background after the first render.
+  await page.waitForLoadState('networkidle');
 
   const requests: string[] = [];
   page.on('request', request => {
