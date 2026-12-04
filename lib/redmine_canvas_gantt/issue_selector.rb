@@ -124,18 +124,28 @@ module RedmineCanvasGantt
       spent_hours = if sort_config[:key] == 'spentHours'
                       @spent_hours_by_issue_id = SpentHoursBatch.for(issues, current_user: @current_user)
                     end
-      values = issues.to_h { |issue| [issue.id, spent_hours ? spent_hours.fetch(issue.id, 0.0) : issue_sort_value(issue, sort_config[:key])] }
-      issues.sort! do |left, right|
-        left_value = values[left.id]
-        right_value = values[right.id]
+      # Each comparison used to read two ids and two hash entries through the
+      # records; at 20,000 issues that is about 600,000 attribute reads.  The
+      # sort key and id are read once per issue instead, and the comparison
+      # runs on plain values with the same ordering rules.
+      descending = sort_config[:direction] == 'desc'
+      keyed = issues.map do |issue|
+        id = issue.id
+        [spent_hours ? spent_hours.fetch(id, 0.0) : issue_sort_value(issue, sort_config[:key]), id, issue]
+      end
+      keyed.sort! do |left, right|
+        left_value = left[0]
+        right_value = right[0]
         comparison = if left_value.nil? || right_value.nil?
                        (left_value.nil? ? 1 : 0) <=> (right_value.nil? ? 1 : 0)
                      else
                        left_value <=> right_value
                      end
-        comparison = -comparison if sort_config[:direction] == 'desc' && !left_value.nil? && !right_value.nil?
-        comparison.zero? ? left.id <=> right.id : comparison
+        comparison = -comparison if descending && !left_value.nil? && !right_value.nil?
+        comparison.zero? ? left[1] <=> right[1] : comparison
       end
+      keyed.each_with_index { |entry, index| issues[index] = entry[2] }
+      issues
     end
 
     def issue_sort_value(issue, key)

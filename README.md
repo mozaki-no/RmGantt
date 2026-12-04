@@ -224,6 +224,12 @@ The data endpoint rejects an oversized complete payload with HTTP 413 instead of
 - `REDMINE_CANVAS_GANTT_MAX_DATA_COLLECTION_ITEMS`
 - `REDMINE_CANVAS_GANTT_MAX_DATA_BYTES`
 
+An administrator can raise the issue maximum on the plugin configuration page (Administration > Plugins > Redmine Canvas Gantt plugin > Configure), up to 100,000. The relation maximum grows to 5 per allowed issue and the JSON maximum to 2 KiB per allowed issue with it; the environment variables above can still lower each limit.
+
+### Parallel loading (experimental)
+
+Redmine usually serves requests from a single Ruby process, so one data request uses one CPU core however many the server has. On the same configuration page, **Parallel workers for loading** (default 0 = off) builds and encodes the task list of views with 2,000 or more issues in that many forked child processes while the request process builds the rest of the payload. The response is identical to the serial one; if forking is unavailable, a worker fails, or the workers take longer than 60 seconds, the request falls back to building the tasks itself. Workers do not write to the database and use extra memory while a large view loads. On a local 20,000-issue project with 2 workers, the data request went from about 3.0 s to 2.2 s. Use the number of CPU cores as a starting point.
+
 ### Performance at scale
 
 The data endpoint builds the whole task graph in one response, so its cost is

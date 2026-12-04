@@ -47,6 +47,16 @@
   reproducible. Take the project identifier and credentials from the
   environment, defaulting to the CI fixture values, so the same file serves both.
 
+- At 20,000 issues ActiveSupport::JSON.encode cost about as much as
+  building the task hashes, because it rebuilds every hash while converting
+  it. Encoding the task list with the JSON gem after converting its few
+  Date/Time values with #as_json, then applying ActiveSupport's escaping,
+  produced a byte-identical payload in half the time. Check byte equality
+  against ActiveSupport on a real payload when touching the encoder.
+- Reading an association per issue (issue.status.name and so on) costs an
+  association lookup and a stale-target check each time; for small lookup
+  tables, resolve the value once per foreign key instead.
+
 ## Redmine model internals in serialization
 
 - Redmine's `Version#completed_percent` and `Version#start_date` are lazy

@@ -65,4 +65,44 @@ RSpec.describe RedmineCanvasGantt::DataPayloadBudget do
         expect(error.limit).to eq(12)
       }
   end
+  describe '#encode_json' do
+    let(:budget) { described_class.new(environment: {}) }
+    let(:time) { Time.utc(2026, 12, 4, 9, 14, 2, 664_000).in_time_zone('Tokyo') }
+
+    def task(overrides = {})
+      {
+        id: 1, subject: "<b>A & B</b> \u2028 \u2029", start_date: Date.new(2026, 5, 18), due_date: nil,
+        estimated_hours: 8.0, spent_hours: BigDecimal('1.5'), created_on: time, editable: true,
+        custom_field_values: { '3' => 'x' }, status: :open
+      }.merge(overrides)
+    end
+
+    it 'encodes the task list exactly as ActiveSupport does' do
+      payload = { tasks: [task, task(id: 2, start_date: nil)], versions: [{ id: 1, effective_date: Date.new(2027, 1, 1) }], project: { name: 'P<1>' } }
+      expected = ActiveSupport::JSON.encode(payload)
+
+      expect(budget.encode_json(payload)).to eq(expected)
+    end
+
+    it 'encodes a payload that holds only tasks' do
+      payload = { tasks: [task] }
+      expected = ActiveSupport::JSON.encode(payload)
+
+      expect(budget.encode_json(payload)).to eq(expected)
+    end
+
+    it 'falls back to ActiveSupport for values the JSON gem cannot encode' do
+      payload = { tasks: [task(estimated_hours: Float::NAN)], project: { id: 1 } }
+      expected = ActiveSupport::JSON.encode(payload)
+
+      expect(budget.encode_json(payload)).to eq(expected)
+      expect(JSON.parse(budget.encode_json(payload)).dig('tasks', 0, 'estimated_hours')).to be_nil
+    end
+
+    it 'leaves payloads without a leading task list to ActiveSupport' do
+      payload = { baseline: { captured_at: time }, tasks: [task] }
+
+      expect(budget.encode_json(payload)).to eq(ActiveSupport::JSON.encode(payload))
+    end
+  end
 end

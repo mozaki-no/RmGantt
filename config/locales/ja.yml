@@ -488,3 +488,7 @@ ja:
     text_project_feature_time_tracking: "ワークロード（予定・実績工数）、作業タイマー、予定工数・作業時間の列"
     label_project_feature_versions: "バージョン"
     text_project_feature_versions: "バージョンでの絞り込み、バージョンヘッダー、対象バージョンの列"
+    label_setting_data_max_issues: "1回の表示の上限チケット数"
+    text_setting_data_max_issues: "Canvas Gantt の1画面で読み込めるチケット数（既定 10000、最大 %{max}）。大きくするとサーバーのメモリとブラウザの処理時間が増えます。"
+    label_setting_parallel_workers: "読み込みの並列ワーカー数"
+    text_setting_parallel_workers: "試験的な機能です。0 でオフ。%{min} 件以上の表示で、チケット一覧の生成をこの数の子プロセス（fork）に分けて、複数コアのサーバーで速く読み込みます。読み込み中はメモリを多く使い、問題があれば通常の読み込みに戻ります。通常は CPU コア数を指定します。"

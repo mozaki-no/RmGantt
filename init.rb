@@ -29,7 +29,7 @@ Redmine::Plugin.register :redmine_canvas_gantt do
     'inline_edit_due_date' => '1',
     'inline_edit_custom_fields' => '1',
     'row_height' => '36'
-  }
+  }, partial: 'settings/redmine_canvas_gantt_settings'
 end
 
 # Redmine::PluginLoader already executes init.rb inside a to_prepare callback,
@@ -56,6 +56,19 @@ require_dependency Rails.root.join(
   'plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt',
   'projects_helper_patch'
 ).to_s
+
+require_dependency Rails.root.join(
+  'plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt',
+  'server_settings'
+).to_s
+require_dependency Rails.root.join(
+  'plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt',
+  'settings_controller_patch'
+).to_s
+
+unless SettingsController.ancestors.include?(RedmineCanvasGantt::SettingsControllerPatch)
+  SettingsController.prepend(RedmineCanvasGantt::SettingsControllerPatch)
+end
 
 unless CanvasGanttsController < RedmineCanvasGantt::CanvasGanttsControllerPatch
   CanvasGanttsController.prepend(RedmineCanvasGantt::CanvasGanttsControllerPatch)
