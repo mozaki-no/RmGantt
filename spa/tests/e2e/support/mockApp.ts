@@ -48,6 +48,7 @@ type SetupOptions = {
   onPatchTask?: (payload: unknown) => void;
   onCreateRelation?: (payload: unknown) => void;
   onUpdateRelation?: (relationId: string, payload: unknown) => void;
+  onDataRequest?: (data: MockData, requestCount: number) => void;
   onDeleteRelation?: (relationId: string) => void;
   onBulkCreateSubtasks?: (payload: unknown) => void;
   failTaskPatch?: boolean;
@@ -332,7 +333,10 @@ export const setupMockApp = async (page: Page, options?: SetupOptions) => {
     });
   });
 
+  let dataRequestCount = 0;
   await page.route('**/canvas_gantt/data.json**', async (route) => {
+    dataRequestCount += 1;
+    options?.onDataRequest?.(data, dataRequestCount);
     const payload = filterByQuery(route, data);
     await route.fulfill({
       status: 200,
