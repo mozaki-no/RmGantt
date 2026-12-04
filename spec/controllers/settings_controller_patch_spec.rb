@@ -4,8 +4,13 @@ RSpec.describe SettingsController, type: :controller do
   fixtures :users
   render_views
 
+  def sign_in(user_id)
+    @request.session[:user_id] = user_id
+    @request.session[:tk] = User.find(user_id).generate_session_token
+  end
+
   before do
-    @request.session[:user_id] = 1 # admin
+    sign_in(1) # admin
     Setting.plugin_redmine_canvas_gantt = {
       'row_height' => '36',
       'project_features' => { '1' => { 'time_tracking' => false, 'versions' => true } },
@@ -36,7 +41,7 @@ RSpec.describe SettingsController, type: :controller do
   end
 
   it 'still requires an administrator' do
-    @request.session[:user_id] = 2
+    sign_in(2)
 
     post :plugin, params: { id: 'redmine_canvas_gantt', settings: { parallel_workers: '4' } }
 
