@@ -10,6 +10,9 @@ RSpec.describe SettingsController, type: :controller do
   end
 
   before do
+    # CI enables sudo mode, which would answer with the password prompt;
+    # the patch runs only after SettingsController's filters let a request in.
+    allow(Redmine::SudoMode).to receive(:enabled?).and_return(false)
     sign_in(1) # admin
     Setting.plugin_redmine_canvas_gantt = {
       'row_height' => '36',
