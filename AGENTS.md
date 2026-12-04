@@ -53,7 +53,7 @@ cd spa && npm ci
 cd spa && npm run dev
 ```
 
-* To load frontend assets live, run Redmine in the development environment and set the environment variable `CANVAS_GANTT_USE_VITE_DEV_SERVER=1`. Canvas Gantt does not have a plugin settings page.
+* To load frontend assets live, run Redmine in the development environment and set the environment variable `CANVAS_GANTT_USE_VITE_DEV_SERVER=1`. The plugin configuration page (`app/views/settings/_redmine_canvas_gantt_settings.html.erb`) holds instance-wide settings (issue limit, parallel workers); it shares `Setting.plugin_redmine_canvas_gantt` with per-project features and baselines, so `SettingsControllerPatch` saves only its own keys instead of Redmine replacing the whole value.
 
 ## Build and Test Commands
 

@@ -2,11 +2,14 @@ require 'set'
 require_relative 'mutation_authorization_policy'
 require_relative 'spent_hours_batch'
 require_relative 'version_progress_preloader'
+require_relative 'parallel_task_encoder'
 
 module RedmineCanvasGantt
   class DataPayloadBuilder
     def initialize(custom_field_extractor:, current_user:, data_payload_budget: nil,
-                   version_progress_preloader: VersionProgressPreloader, authorization_policy: nil)
+                   version_progress_preloader: VersionProgressPreloader, authorization_policy: nil,
+                   parallel_workers: 0)
+      @parallel_workers = parallel_workers.to_i
       @custom_field_extractor = custom_field_extractor
       @current_user = current_user
       @data_payload_budget = data_payload_budget
@@ -15,8 +18,9 @@ module RedmineCanvasGantt
     end
 
     def build(project:, permissions:, project_ids:, issues:, filter_option_projects:, filter_option_assignees:, filter_option_trackers: nil, initial_state: nil, query_context: nil, warnings: [], baseline: nil, business_calendar: nil, relations: nil, spent_hours_by_issue_id: nil)
-      {
-        tasks: build_tasks(issues, spent_hours_by_issue_id: spent_hours_by_issue_id),
+      spent_hours_by_issue_id ||= SpentHoursBatch.for(issues, current_user: @current_user)
+      parallel_tasks = start_parallel_tasks(issues, spent_hours_by_issue_id)
+      rest = {
         custom_fields: @custom_field_extractor.build_project_custom_fields(project_ids, issues),
         relations: relations ? build_relations_from(relations) : build_relations(issues),
         versions: build_versions(project_ids),
@@ -33,15 +37,48 @@ module RedmineCanvasGantt
         baseline: build_baseline_payload(baseline),
         businessCalendar: business_calendar,
         warnings: warnings.presence
-      }.compact
+      }
+      tasks = parallel_tasks&.finish
+      tasks = tasks ? DataPayloadBudget::EncodedJson.new(tasks) : build_tasks(issues, spent_hours_by_issue_id: spent_hours_by_issue_id)
+      { tasks: tasks }.merge(rest).compact
+    end
+
+    # Starts forked workers for the task list when the administrator enabled
+    # them and the list is large enough to pay for the fork.  Lookups the
+    # tasks share (names, permissions per project) are resolved here first so
+    # the children find them memoized instead of each querying for them.
+    def start_parallel_tasks(issues, spent_hours_by_issue_id)
+      return nil unless @data_payload_budget
+      return nil unless ParallelTaskEncoder.applicable?(workers: @parallel_workers, count: issues.size)
+
+      warm_task_lookups(issues, spent_hours_by_issue_id)
+      ParallelTaskEncoder.new(issues, workers: @parallel_workers).start do |slice, offset|
+        tasks = build_tasks(slice, spent_hours_by_issue_id: spent_hours_by_issue_id, display_order_offset: offset)
+        @data_payload_budget.encode_task_list(tasks)
+      end
+    end
+
+    WARM_LOOKUP_ATTRIBUTES = %i[
+      project_id tracker_id status_id priority_id category_id fixed_version_id assigned_to_id author_id
+    ].freeze
+
+    # One issue per distinct value of each lookup column is enough to fill
+    # every name and permission memo, and stays small however many issues
+    # share those values.
+    def warm_task_lookups(issues, spent_hours_by_issue_id)
+      seen = WARM_LOOKUP_ATTRIBUTES.to_h { |attribute| [attribute, Set.new] }
+      sample = issues.select do |issue|
+        WARM_LOOKUP_ATTRIBUTES.count { |attribute| seen[attribute].add?(issue.public_send(attribute)) }.positive?
+      end
+      build_tasks(sample, spent_hours_by_issue_id: spent_hours_by_issue_id)
     end
 
     # Serialization stays free of per-issue queries: spent time is summed for
     # the whole collection in one grouped query (or handed in by the
     # IssueSelector when it already summed it to sort by spent time).
-    def build_tasks(issues, spent_hours_by_issue_id: nil)
-      can_log_time_by_project_id = {}
-      can_edit_issues_by_project_id = {}
+    def build_tasks(issues, spent_hours_by_issue_id: nil, display_order_offset: 0)
+      can_log_time_by_project_id = (@can_log_time_by_project_id ||= {})
+      can_edit_issues_by_project_id = (@can_edit_issues_by_project_id ||= {})
       spent_hours_by_issue_id ||= SpentHoursBatch.for(issues, current_user: @current_user)
 
       issues.each_with_index.map do |issue, idx|
@@ -56,7 +93,7 @@ module RedmineCanvasGantt
         # Adding the collection keys to the fresh entity hash keeps the key
         # order a merge would give without copying 30 keys per issue.
         task = build_task_state(issue, spent_hours: spent_hours_by_issue_id.fetch(issue.id, 0.0))
-        task[:display_order] = idx
+        task[:display_order] = display_order_offset + idx
         task[:editable] = can_edit_project && issue.editable?
         task[:can_log_time] = can_log_time_by_project_id.fetch(issue.project_id) do
           can_log_time_by_project_id[issue.project_id] = @authorization_policy.can_log_time?(issue.project)

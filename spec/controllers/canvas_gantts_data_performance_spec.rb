@@ -57,6 +57,36 @@ RSpec.describe CanvasGanttsController, type: :controller do
     expect(query_counts.uniq).to contain_exactly(query_counts.first)
   end
 
+  # The forked workers have to produce the very payload the request process
+  # would.  Under transactional fixtures a worker that queried the database
+  # would not see these rows, so equality also shows the workers stay off it.
+  it 'returns the same data payload with parallel workers as without' do
+    skip 'fork is not available' unless RedmineCanvasGantt::ParallelTaskEncoder.supported?
+
+    versions = Array.new(2) { |index| Version.create!(project: project, name: "Canvas parallel version #{index}") }
+    template = Issue.find(1).attributes.except('id')
+    Issue.where(project_id: project.self_and_descendants.pluck(:id)).delete_all
+    Issue.insert_all!(scale_rows(template, versions, RedmineCanvasGantt::ParallelTaskEncoder::MIN_ISSUES + 1))
+
+    joined = []
+    allow_any_instance_of(RedmineCanvasGantt::ParallelTaskEncoder).to receive(:finish).and_wrap_original do |method|
+      method.call.tap { |json| joined << json }
+    end
+    bodies = [0, 3].map do |workers|
+      allow(RedmineCanvasGantt::ServerSettings).to receive(:current).and_return('parallel_workers' => workers.to_s)
+      expect(RedmineCanvasGantt::ParallelTaskEncoder).to receive(:new).and_call_original if workers.positive?
+      get :data, params: { project_id: project.identifier }, format: :json
+      expect(response).to have_http_status(:ok)
+      response.body
+    end
+
+    expect(joined.size).to eq(1)
+    expect(joined.first).to be_a(String)
+    expect(bodies[1]).to eq(bodies[0])
+    expect(JSON.parse(bodies[1])['tasks'].map { |task| task['display_order'] })
+      .to eq((0..RedmineCanvasGantt::ParallelTaskEncoder::MIN_ISSUES).to_a)
+  end
+
   # Even indexes are roots of a two-issue tree, odd indexes are their children,
   # so parent issues scale with the issue count.
   def scale_rows(template, versions, target_count)

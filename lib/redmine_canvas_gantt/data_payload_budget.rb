@@ -16,17 +16,37 @@ module RedmineCanvasGantt
       end
     end
 
+    # A JSON fragment that is already encoded (the task list built by
+    # ParallelTaskEncoder).  #encode_json splices it in unchanged.
+    EncodedJson = Struct.new(:json)
+
     attr_reader :issue_limit, :relation_limit, :collection_limit, :byte_limit
 
-    def initialize(environment: ENV)
+    # Bytes and relations allowed per permitted issue when an administrator
+    # raises the issue limit above HARD_MAX_ISSUES; a task serializes to
+    # roughly 0.75 KB, so 2 KB leaves room for long subjects and custom fields.
+    BYTES_PER_ISSUE = 2 * 1024
+    RELATIONS_PER_ISSUE = 5
+
+    # max_issues is the administrator's setting (ServerSettings.max_issues).
+    # It replaces HARD_MAX_ISSUES and scales the relation and byte maxima with
+    # it; the environment variables can still only lower each limit.
+    def initialize(environment: ENV, max_issues: nil)
       @environment = environment
-      @issue_limit = configured_limit('REDMINE_CANVAS_GANTT_MAX_DATA_ISSUES', HARD_MAX_ISSUES)
-      @relation_limit = configured_limit('REDMINE_CANVAS_GANTT_MAX_DATA_RELATIONS', HARD_MAX_RELATIONS)
+      issue_maximum = max_issues&.positive? ? max_issues : HARD_MAX_ISSUES
+      @issue_limit = configured_limit('REDMINE_CANVAS_GANTT_MAX_DATA_ISSUES', issue_maximum)
+      @relation_limit = configured_limit(
+        'REDMINE_CANVAS_GANTT_MAX_DATA_RELATIONS',
+        [HARD_MAX_RELATIONS, issue_maximum * RELATIONS_PER_ISSUE].max
+      )
       @collection_limit = configured_limit(
         'REDMINE_CANVAS_GANTT_MAX_DATA_COLLECTION_ITEMS',
         HARD_MAX_COLLECTION_ITEMS
       )
-      @byte_limit = configured_limit('REDMINE_CANVAS_GANTT_MAX_DATA_BYTES', HARD_MAX_BYTES)
+      @byte_limit = configured_limit(
+        'REDMINE_CANVAS_GANTT_MAX_DATA_BYTES',
+        [HARD_MAX_BYTES, issue_maximum * BYTES_PER_ISSUE].max
+      )
     end
 
     def load_records(scope, resource:, limit:)
@@ -50,6 +70,12 @@ module RedmineCanvasGantt
       json
     end
 
+    # Encodes one task list to a JSON array exactly as #encode_json would.
+    # Like #encode_json, it converts the task hashes in place.
+    def encode_task_list(tasks)
+      encode_tasks(tasks) || ActiveSupport::JSON.encode(tasks)
+    end
+
     private
 
     # The data payload is dominated by the task list: tens of thousands of
@@ -63,11 +89,18 @@ module RedmineCanvasGantt
     # for (an unexpected value type, a non-finite float) falls back to
     # ActiveSupport for the whole payload.
     def encode_payload(payload)
+      if payload.is_a?(Hash) && payload.keys.first == :tasks && payload[:tasks].is_a?(EncodedJson)
+        return splice_tasks(payload[:tasks].json, payload)
+      end
       return ActiveSupport::JSON.encode(payload) unless fast_task_payload?(payload)
 
       tasks_json = encode_tasks(payload[:tasks])
       return ActiveSupport::JSON.encode(payload) if tasks_json.nil?
 
+      splice_tasks(tasks_json, payload)
+    end
+
+    def splice_tasks(tasks_json, payload)
       rest = ActiveSupport::JSON.encode(payload.except(:tasks))
       rest == '{}' ? %({"tasks":#{tasks_json}}) : %({"tasks":#{tasks_json},#{rest[1..]})
     end
