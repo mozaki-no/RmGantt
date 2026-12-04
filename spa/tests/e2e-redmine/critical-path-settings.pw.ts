@@ -27,7 +27,7 @@ test('persists critical path calculation and shares its display preference witho
   await page.reload();
   await page.getByTestId('display-settings-menu-button').click();
   await expect(calculation).not.toBeChecked();
-  await page.getByRole('switch', { name: 'Share settings across all projects', exact: true })
+  await page.getByRole('switch', { name: 'Share display settings across all projects', exact: true })
     .locator('xpath=ancestor::label').click();
   await expect.poll(() => page.evaluate(() => {
     const raw = localStorage.getItem('canvasGantt:preferences');
