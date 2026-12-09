@@ -14,13 +14,19 @@ module RedmineCanvasGantt
       @lookup_association_preloader = lookup_association_preloader
     end
 
-    def call(query_issue_scope:, project_ids:, redmine_project_ids:, state:, scope_only: false, none_filters: [])
+    # assignee_filtered: whether any filter narrows by assignee. Saved queries
+    # can do that through filters such as member_of_group (assignee's group)
+    # that never reach selected_assignee_ids. Defaults to the explicit list.
+    def call(query_issue_scope:, project_ids:, redmine_project_ids:, state:, scope_only: false, none_filters: [],
+             assignee_filtered: nil)
+      assignee_filtered = state[:selected_assignee_ids].present? if assignee_filtered.nil?
       scope = issues_scope_for(
         query_issue_scope: query_issue_scope,
         project_ids: project_ids,
         redmine_project_ids: redmine_project_ids,
         state: state,
-        none_filters: none_filters
+        none_filters: none_filters,
+        assignee_filtered: assignee_filtered
       )
       return scope.except(:includes, :preload, :order) if scope_only
 
@@ -40,7 +46,8 @@ module RedmineCanvasGantt
 
     private
 
-    def issues_scope_for(query_issue_scope:, project_ids:, redmine_project_ids:, state:, none_filters:)
+    def issues_scope_for(query_issue_scope:, project_ids:, redmine_project_ids:, state:, none_filters:,
+                         assignee_filtered:)
       scope = @issue_scope.where(project_id: project_ids)
       scope = scope.where(project_id: redmine_project_ids) unless redmine_project_ids.nil?
       scope = scope.where(id: []) if none_filters.any?
@@ -49,7 +56,7 @@ module RedmineCanvasGantt
       scope = apply_version_filter(scope, state[:selected_version_ids]) if state[:selected_version_ids].present?
       scope = apply_assignee_filter(scope, state[:selected_assignee_ids]) if state[:selected_assignee_ids].present?
       scope = scope.where(tracker_id: state[:selected_tracker_ids]) if state[:selected_tracker_ids].present?
-      if state[:include_parent_issues] && state[:selected_assignee_ids].present? && none_filters.empty?
+      if state[:include_parent_issues] && assignee_filtered && none_filters.empty?
         scope = with_parent_issues(scope, project_ids: project_ids, redmine_project_ids: redmine_project_ids)
       end
       # Every filter above is a plain issues column and sorting happens in Ruby,

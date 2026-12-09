@@ -59,6 +59,9 @@ module RedmineCanvasGantt
       'updatedOn' => 'updated_on'
     }.freeze
     QUERY_COLUMN_TO_CANVAS = CANVAS_COLUMN_TO_QUERY.invert.freeze
+    # Saved-query filters that narrow issues by assignee. member_of_group
+    # (assignee's group) and assigned_to_role never reach selected_assignee_ids.
+    ASSIGNEE_QUERY_FILTERS = %w[assigned_to_id member_of_group assigned_to_role].freeze
     URL_OVERRIDE_FILTERS = %w[status_id assigned_to_id fixed_version_id tracker_id].freeze
     STANDARD_FILTER_FIELDS = %w[status_id assigned_to_id project_id fixed_version_id tracker_id subproject_id].freeze
     LIST_SPLIT_PATTERN = /[|,]/
@@ -115,7 +118,9 @@ module RedmineCanvasGantt
         redmine_project_ids: @redmine_project_ids,
         state: state,
         none_filters: none_filters,
-        scope_only: scope_only
+        scope_only: scope_only,
+        assignee_filtered: state[:selected_assignee_ids].present? ||
+          assignee_group_query_filter?(query_resolution.query)
       )
 
       {
@@ -400,11 +405,11 @@ module RedmineCanvasGantt
           if allow_none && value.to_s == 'none'
             nil
           elsif allow_none && value.to_s == 'me'
-            @current_user&.id
+            current_user_assignee_ids
           elsif value.to_s.match?(/\A-?\d+\z/)
             value.to_i
           end
-        end.compact.tap do |results|
+        end.flatten.compact.tap do |results|
           if allow_none && values.any? { |value| value.to_s == 'none' }
             results << nil
           end
@@ -601,12 +606,31 @@ module RedmineCanvasGantt
       project_ids.uniq
     end
 
+    # Redmine's "me" for assigned_to_id also matches the user's groups
+    # (Query#statement), so issues assigned to one of them stay visible.
+    def current_user_assignee_ids
+      return [] unless @current_user
+
+      group_ids = @current_user.respond_to?(:group_ids) ? Array(@current_user.group_ids).map(&:to_i) : []
+      ([@current_user.id] + group_ids).compact.uniq
+    end
+
+    def assignee_group_query_filter?(query)
+      return false unless query
+
+      filters = query.filters || {}
+      ASSIGNEE_QUERY_FILTERS.any? do |field|
+        filter = filters[field]
+        filter.is_a?(Hash) && (filter[:operator] || filter['operator']).present?
+      end
+    end
+
     def parse_integer_or_none_list(values)
       split_list_values(values).each_with_object([]) do |value, parsed|
         if none_marker?(value)
           parsed << nil
         elsif value == 'me'
-          parsed << @current_user.id if @current_user
+          parsed.concat(current_user_assignee_ids)
         elsif integer_string?(value)
           parsed << value.to_i
         end

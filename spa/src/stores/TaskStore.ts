@@ -2726,7 +2726,9 @@ export const useTaskStore = create<TaskState>((set, get) => {
         setIncludeParentIssues(enabled);
         set({ showFilterParents: enabled });
         saveDisplayPreferences({ showFilterParents: enabled }, current.currentProjectId);
-        if (current.selectedAssigneeIds.length > 0) await get().refreshData();
+        // A saved query can filter by assignee's group or role, which never
+        // shows up in selectedAssigneeIds, so refresh for any active query too.
+        if (current.selectedAssigneeIds.length > 0 || current.activeQueryId !== null) await get().refreshData();
     },
     setMemberProjectsOnly: async (enabled) => {
         const current = get();
