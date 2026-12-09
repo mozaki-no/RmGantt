@@ -492,6 +492,7 @@ class CanvasGanttsController < ApplicationController
   require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'custom_field_extractor').to_s
   require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'data_payload_builder').to_s
   require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'data_payload_budget').to_s
+  require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'server_settings').to_s
   require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'constraint_graph').to_s
   require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'relation_params_normalizer').to_s
   require_dependency Rails.root.join('plugins', 'redmine_canvas_gantt', 'lib', 'redmine_canvas_gantt', 'edit_meta_payload_builder').to_s
@@ -1701,12 +1702,19 @@ class CanvasGanttsController < ApplicationController
       custom_field_extractor: custom_field_extractor,
       current_user: User.current,
       data_payload_budget: data_payload_budget,
-      authorization_policy: mutation_authorization_policy
+      authorization_policy: mutation_authorization_policy,
+      parallel_workers: RedmineCanvasGantt::ServerSettings.parallel_workers(server_settings)
     )
   end
 
   def data_payload_budget
-    @data_payload_budget ||= RedmineCanvasGantt::DataPayloadBudget.new
+    @data_payload_budget ||= RedmineCanvasGantt::DataPayloadBudget.new(
+      max_issues: RedmineCanvasGantt::ServerSettings.max_issues(server_settings)
+    )
+  end
+
+  def server_settings
+    @server_settings ||= RedmineCanvasGantt::ServerSettings.current
   end
 
   def data_relations(issues)

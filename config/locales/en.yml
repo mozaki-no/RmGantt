@@ -491,3 +491,7 @@ en:
     text_project_feature_time_tracking: "Workload (planned and actual), work timer, and the estimated and spent time columns"
     label_project_feature_versions: "Versions"
     text_project_feature_versions: "Version filter, version headers, and the target version column"
+    label_setting_data_max_issues: "Maximum issues per view"
+    text_setting_data_max_issues: "Issues one Canvas Gantt view may load (default 10000, up to %{max}). Larger values need more server memory and browser time."
+    label_setting_parallel_workers: "Parallel workers for loading"
+    text_setting_parallel_workers: "Experimental. 0 = off. Builds the issue list of views with %{min} or more issues in this many forked processes, so a multi-core server loads them faster. Uses extra memory while loading; falls back to normal loading on any error. Usually the number of CPU cores."
