@@ -202,6 +202,48 @@ RSpec.describe RedmineCanvasGantt::QueryStateResolver do
     expect(result[:query_context][:explicit_overrides]).to include(assignee: { mode: 'subset', values: [5] })
   end
 
+  it 'maps the Redmine me assignee value to the current user and their groups' do
+    params = ActionController::Parameters.new(
+      set_filter: '1',
+      f: ['assigned_to_id'],
+      op: { 'assigned_to_id' => '=' },
+      v: { 'assigned_to_id' => ['me'] }
+    )
+    user = instance_double(User, id: 5, group_ids: [20])
+
+    result = build_resolver(params: params, current_user: user).resolve(project_ids: [1, 2])
+
+    expect(result[:initial_state][:selected_assignee_ids]).to eq([5, 20])
+  end
+
+  it 'treats a saved assignee group filter as an assignee filter for parent issues' do
+    allow(working_query).to receive(:filters).and_return(
+      'member_of_group' => { operator: '=', values: ['10'] }
+    )
+    selector = instance_double(RedmineCanvasGantt::IssueSelector, spent_hours_by_issue_id: nil)
+    allow(RedmineCanvasGantt::IssueSelector).to receive(:new).and_return(selector)
+    expect(selector).to receive(:call).with(hash_including(assignee_filtered: true)).and_return([])
+
+    result = build_resolver(
+      params: ActionController::Parameters.new(query_id: '42', include_parent_issues: '1')
+    ).resolve(project_ids: [1, 2])
+
+    expect(result[:initial_state][:selected_assignee_ids]).to eq([])
+  end
+
+  it 'does not treat a saved query without assignee filters as an assignee filter' do
+    allow(working_query).to receive(:filters).and_return(
+      'status_id' => { operator: '=', values: ['1'] }
+    )
+    selector = instance_double(RedmineCanvasGantt::IssueSelector, spent_hours_by_issue_id: nil)
+    allow(RedmineCanvasGantt::IssueSelector).to receive(:new).and_return(selector)
+    expect(selector).to receive(:call).with(hash_including(assignee_filtered: false)).and_return([])
+
+    build_resolver(
+      params: ActionController::Parameters.new(query_id: '42', include_parent_issues: '1')
+    ).resolve(project_ids: [1, 2])
+  end
+
   it 'reads the include_parent_issues flag' do
     result = build_resolver(params: ActionController::Parameters.new(include_parent_issues: '1')).resolve(project_ids: [1, 2])
 
