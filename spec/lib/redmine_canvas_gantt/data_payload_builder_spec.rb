@@ -304,7 +304,9 @@ RSpec.describe RedmineCanvasGantt::DataPayloadBuilder do
       expect(tasks_100.first[:can_log_time]).to eq(true)
       expect(tasks_100.first[:spent_hours]).to eq(2.5)
       expect(tasks_500.last[:can_log_time]).to eq(true)
-      expect(current_user).to have_received(:allowed_to?).with(:log_time, project1).twice
+      # Memoized per builder (one request), so the parallel workers inherit
+      # the answer instead of asking again: once for both calls.
+      expect(current_user).to have_received(:allowed_to?).with(:log_time, project1).once
       expect(tasks_100.first[:has_physical_children]).to eq(false)
 
       # The payload contains only the parent; its physical child is filtered out.

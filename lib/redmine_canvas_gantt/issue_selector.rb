@@ -14,13 +14,19 @@ module RedmineCanvasGantt
       @lookup_association_preloader = lookup_association_preloader
     end
 
-    def call(query_issue_scope:, project_ids:, redmine_project_ids:, state:, scope_only: false, none_filters: [])
+    # assignee_filtered: whether any filter narrows by assignee. Saved queries
+    # can do that through filters such as member_of_group (assignee's group)
+    # that never reach selected_assignee_ids. Defaults to the explicit list.
+    def call(query_issue_scope:, project_ids:, redmine_project_ids:, state:, scope_only: false, none_filters: [],
+             assignee_filtered: nil)
+      assignee_filtered = state[:selected_assignee_ids].present? if assignee_filtered.nil?
       scope = issues_scope_for(
         query_issue_scope: query_issue_scope,
         project_ids: project_ids,
         redmine_project_ids: redmine_project_ids,
         state: state,
-        none_filters: none_filters
+        none_filters: none_filters,
+        assignee_filtered: assignee_filtered
       )
       return scope.except(:includes, :preload, :order) if scope_only
 
@@ -40,7 +46,8 @@ module RedmineCanvasGantt
 
     private
 
-    def issues_scope_for(query_issue_scope:, project_ids:, redmine_project_ids:, state:, none_filters:)
+    def issues_scope_for(query_issue_scope:, project_ids:, redmine_project_ids:, state:, none_filters:,
+                         assignee_filtered:)
       scope = @issue_scope.where(project_id: project_ids)
       scope = scope.where(project_id: redmine_project_ids) unless redmine_project_ids.nil?
       scope = scope.where(id: []) if none_filters.any?
@@ -49,7 +56,7 @@ module RedmineCanvasGantt
       scope = apply_version_filter(scope, state[:selected_version_ids]) if state[:selected_version_ids].present?
       scope = apply_assignee_filter(scope, state[:selected_assignee_ids]) if state[:selected_assignee_ids].present?
       scope = scope.where(tracker_id: state[:selected_tracker_ids]) if state[:selected_tracker_ids].present?
-      if state[:include_parent_issues] && state[:selected_assignee_ids].present? && none_filters.empty?
+      if state[:include_parent_issues] && assignee_filtered && none_filters.empty?
         scope = with_parent_issues(scope, project_ids: project_ids, redmine_project_ids: redmine_project_ids)
       end
       # Every filter above is a plain issues column and sorting happens in Ruby,
@@ -124,18 +131,28 @@ module RedmineCanvasGantt
       spent_hours = if sort_config[:key] == 'spentHours'
                       @spent_hours_by_issue_id = SpentHoursBatch.for(issues, current_user: @current_user)
                     end
-      values = issues.to_h { |issue| [issue.id, spent_hours ? spent_hours.fetch(issue.id, 0.0) : issue_sort_value(issue, sort_config[:key])] }
-      issues.sort! do |left, right|
-        left_value = values[left.id]
-        right_value = values[right.id]
+      # Each comparison used to read two ids and two hash entries through the
+      # records; at 20,000 issues that is about 600,000 attribute reads.  The
+      # sort key and id are read once per issue instead, and the comparison
+      # runs on plain values with the same ordering rules.
+      descending = sort_config[:direction] == 'desc'
+      keyed = issues.map do |issue|
+        id = issue.id
+        [spent_hours ? spent_hours.fetch(id, 0.0) : issue_sort_value(issue, sort_config[:key]), id, issue]
+      end
+      keyed.sort! do |left, right|
+        left_value = left[0]
+        right_value = right[0]
         comparison = if left_value.nil? || right_value.nil?
                        (left_value.nil? ? 1 : 0) <=> (right_value.nil? ? 1 : 0)
                      else
                        left_value <=> right_value
                      end
-        comparison = -comparison if sort_config[:direction] == 'desc' && !left_value.nil? && !right_value.nil?
-        comparison.zero? ? left.id <=> right.id : comparison
+        comparison = -comparison if descending && !left_value.nil? && !right_value.nil?
+        comparison.zero? ? left[1] <=> right[1] : comparison
       end
+      keyed.each_with_index { |entry, index| issues[index] = entry[2] }
+      issues
     end
 
     def issue_sort_value(issue, key)

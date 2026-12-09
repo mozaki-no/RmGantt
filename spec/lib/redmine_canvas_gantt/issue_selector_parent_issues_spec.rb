@@ -57,4 +57,36 @@ RSpec.describe RedmineCanvasGantt::IssueSelector, 'parent issues for an assignee
     expect(ids).not_to include(sibling.id)
     expect(ids - [parent.id, grandparent.id]).to all(satisfy { |id| Issue.find(id).assigned_to_id == assignee.id })
   end
+
+  context 'when a saved query filters by assignee group' do
+    # member_of_group narrows the saved-query scope; selected_assignee_ids stays empty.
+    def group_query_ids(include_parent_issues:, assignee_filtered:)
+      selector.call(
+        query_issue_scope: Issue.where(id: child.id).select(:id),
+        project_ids: [project.id],
+        redmine_project_ids: nil,
+        state: {
+          selected_status_ids: [],
+          selected_version_ids: [],
+          selected_assignee_ids: [],
+          selected_tracker_ids: [],
+          include_parent_issues: include_parent_issues,
+          sort_config: nil
+        },
+        assignee_filtered: assignee_filtered
+      ).map(&:id)
+    end
+
+    it 'adds the parent chain when the query filters by assignee' do
+      ids = group_query_ids(include_parent_issues: true, assignee_filtered: true)
+
+      expect(ids).to contain_exactly(child.id, parent.id, grandparent.id)
+    end
+
+    it 'keeps only the query matches when the option is off' do
+      ids = group_query_ids(include_parent_issues: false, assignee_filtered: true)
+
+      expect(ids).to contain_exactly(child.id)
+    end
+  end
 end

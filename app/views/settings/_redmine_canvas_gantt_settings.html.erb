@@ -1,0 +1,16 @@
+<%# Saved by RedmineCanvasGantt::SettingsControllerPatch, which stores only
+    these keys and keeps the rest of the plugin setting. %>
+<p>
+  <%= label_tag 'settings_data_max_issues', l('canvas_gantt.label_setting_data_max_issues') %>
+  <%= number_field_tag 'settings[data_max_issues]',
+        RedmineCanvasGantt::ServerSettings.max_issues(settings || {}) || RedmineCanvasGantt::DataPayloadBudget::HARD_MAX_ISSUES,
+        min: 1, max: RedmineCanvasGantt::ServerSettings::ABSOLUTE_MAX_ISSUES, step: 1, id: 'settings_data_max_issues' %>
+  <em class="info"><%= l('canvas_gantt.text_setting_data_max_issues', max: RedmineCanvasGantt::ServerSettings::ABSOLUTE_MAX_ISSUES) %></em>
+</p>
+<p>
+  <%= label_tag 'settings_parallel_workers', l('canvas_gantt.label_setting_parallel_workers') %>
+  <%= number_field_tag 'settings[parallel_workers]',
+        RedmineCanvasGantt::ServerSettings.parallel_workers(settings || {}),
+        min: 0, max: RedmineCanvasGantt::ServerSettings::MAX_PARALLEL_WORKERS, step: 1, id: 'settings_parallel_workers' %>
+  <em class="info"><%= l('canvas_gantt.text_setting_parallel_workers', min: RedmineCanvasGantt::ParallelTaskEncoder::MIN_ISSUES) %></em>
+</p>
